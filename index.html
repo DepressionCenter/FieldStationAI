@@ -3448,7 +3448,8 @@ with this program. If not, see https://www.gnu.org/licenses/.
         }
         buildWelcomeLinks();
 
-        function showWelcome() {
+        /** Open the welcome window and return focus to the caller when it closes. */
+        function showWelcome(returnFocus = input) {
             setWelcomePanel('about');
             welcomeCta.textContent = localStorage.getItem(WELCOME_SEEN_KEY) ? "Let's chat!" : 'Get started';
             welcomeModal.classList.add('open');
@@ -3460,9 +3461,25 @@ with this program. If not, see https://www.gnu.org/licenses/.
                     welcomeClose.removeEventListener('click', done);
                     welcomeModal.removeEventListener('click', onBackdrop);
                     document.removeEventListener('keydown', onKey);
+                    (returnFocus.disabled ? menuBtn : returnFocus).focus();
                     resolve();
                 };
-                const onKey = (e) => { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); done(); } };
+                const onKey = (e) => {
+                    if (e.key === 'Escape') {
+                        e.preventDefault();
+                        done();
+                        return;
+                    }
+                    if (e.key !== 'Tab') return;
+                    const items = welcomeModal.querySelectorAll('button:not([disabled]), a[href]');
+                    const first = items[0];
+                    const last = items[items.length - 1];
+                    const active = document.activeElement;
+                    if (!welcomeModal.contains(active) || active === (e.shiftKey ? first : last)) {
+                        e.preventDefault();
+                        (e.shiftKey ? last : first).focus();
+                    }
+                };
                 const onBackdrop = (e) => { if (e.target === welcomeModal) done(); };
                 welcomeCta.addEventListener('click', done);
                 welcomeClose.addEventListener('click', done);
@@ -3475,20 +3492,13 @@ with this program. If not, see https://www.gnu.org/licenses/.
             if (localStorage.getItem(WELCOME_SEEN_KEY)) return Promise.resolve();
             return showWelcome();
         }
-        // Model loads kicked off at startup can finish while the welcome modal is
-        // still open (its display no longer blocks the boot sequence); skip stealing
-        // focus from its CTA in that case.
-        function focusInputUnlessWelcoming() {
-            if (!welcomeModal.classList.contains('open')) focusPromptWhenFree();
-        }
-
         // Moves focus to the prompt box when the app, not the person, wants
         // it there, such as at the end of a reply. Focus is left alone while
         // a name is being edited or a dialog is open, so that typing is not
         // cut short and focus does not leave a dialog.
         function focusPromptWhenFree() {
             if (inlineRename || itemMenuState) return;
-            if (document.querySelector('#settings-modal.open, #storage-modal.open, #pin-modal.open')) return;
+            if (document.querySelector('#welcome-modal.open, #settings-modal.open, #storage-modal.open, #pin-modal.open')) return;
             input.focus();
         }
 
@@ -5339,7 +5349,7 @@ with this program. If not, see https://www.gnu.org/licenses/.
                 runningOnCpu = false; // Ollama is a real network LLM, never the CPU fallback
                 setStatus('');
                 setControls(true);
-                focusInputUnlessWelcoming();
+                focusPromptWhenFree();
                 return;
             }
 
@@ -5364,11 +5374,11 @@ with this program. If not, see https://www.gnu.org/licenses/.
                     hideProgress();
                     setStatus(`Could not load ${friendlyVisionName(targetVisionId)}: ${errMsg(e)}`, true);
                     setControls(true);
-                    focusInputUnlessWelcoming();
+                    focusPromptWhenFree();
                     return;
                 }
                 setControls(true);
-                focusInputUnlessWelcoming();
+                focusPromptWhenFree();
                 return;
             }
 
@@ -5457,7 +5467,7 @@ with this program. If not, see https://www.gnu.org/licenses/.
                         hideProgress();
                         setStatus('');
                         setControls(true);
-                        focusInputUnlessWelcoming();
+                        focusPromptWhenFree();
                         return;
                     } catch (e) {
                         if (stale()) return;
@@ -5532,7 +5542,7 @@ with this program. If not, see https://www.gnu.org/licenses/.
                     hideProgress();
                     setStatus('');
                     setControls(true);
-                    focusInputUnlessWelcoming();
+                    focusPromptWhenFree();
                     return;
                 } catch (e) {
                     if (stale()) return;
@@ -5580,7 +5590,7 @@ with this program. If not, see https://www.gnu.org/licenses/.
                         hideProgress();
                         setStatus('');
                         setControls(true);
-                        focusInputUnlessWelcoming();
+                        focusPromptWhenFree();
                         return;
                     } catch (e) {
                         if (stale()) return;
@@ -5595,7 +5605,7 @@ with this program. If not, see https://www.gnu.org/licenses/.
             hideProgress();
             setStatus(`Could not load ${shortName}: ${lastErr}. Pick another model from the list.`, true);
             setControls(true);
-            focusInputUnlessWelcoming();
+            focusPromptWhenFree();
         }
 
         // Strip Jinja extensions that minijinja (Transformers.js's Rust-based Jinja engine) can't parse.
@@ -17748,7 +17758,7 @@ Feeling anxious about work."></textarea>
             { label: 'Advanced settings', action: () => openSettings() },
             { label: 'Manage storage', action: () => openStorage() },
             { label: 'Clear all chats', action: () => wipeAllChats() },
-            { label: 'About Field Station AI', action: () => showWelcome() }
+            { label: 'About Field Station AI', action: () => showWelcome(menuBtn) }
         ];
         document.getElementById('skills-btn').addEventListener('click', openSkills);
 
@@ -18631,6 +18641,8 @@ Feeling anxious about work."></textarea>
 
         // Send via Enter, newline via Shift+Enter
         input.addEventListener('keydown', (e) => {
+            // Some browsers end composition just before the confirming keydown.
+            if (e.isComposing || e.keyCode === 229) return;
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 handleSend();
