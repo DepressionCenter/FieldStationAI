@@ -79,13 +79,15 @@ If you need assistance identifying a contact person, email the EFDC's Mobile Tec
 
 
 ## Credits
-#### Contributors:
-+ [Eisenberg Family Depression Center](https://depressioncenter.org) [(@DepressionCenter)](https://github.com/DepressionCenter)
+### Authors:
 + [Gabriel Mongefranco](https://gabriel.mongefranco.com) [(@gabrielmongefranco)](https://github.com/gabrielmongefranco)
++ [Eisenberg Family Depression Center](https://depressioncenter.org) [(@DepressionCenter)](https://github.com/DepressionCenter)
 
 
+### Contributors:
++ [Arataki (Nero) Asahi (@laozhej)](https://github.com/laozhej)
 
-#### This work is based in part on the following projects, libraries and/or studies:
+### This work is based in part on the following projects, libraries and/or studies:
 
 **Used by Field Station AI™:**
 + [Transformers.js](https://github.com/huggingface/transformers.js) - Runs Hugging Face transformer models (chat, vision, classification, and embedding) directly in the browser, entirely client-side.
