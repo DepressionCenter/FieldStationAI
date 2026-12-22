@@ -2,7 +2,7 @@
 // tests/crisis-models.test.mjs
 // Author(s): Gabriel Mongefranco.
 // Created: 2026-09-23
-// Last Modified: 2026-09-29
+// Last Modified: 2026-12-22
 // Summary: Runs the crisis check's embedding and tiebreak tiers over the
 // prompt fixture with the real models, in Node on the CPU, using the same
 // package the app loads in the browser. Every crisis prompt must end as a
@@ -92,8 +92,18 @@ for (const embedDtype of EMBED_DTYPES) test(`crisis check against the real model
     const verdict = async (prompt) => {
         const trimmed = prompt.trim();
         if (block.crisisTier0(trimmed)) return { verdict: 'crisis', tier: 0 };
-        if (!block.crisisMentionsSubject(trimmed)) return { verdict: 'none', tier: 0 };
-        const vec = await encode([trimmed]);
+        // Any one stretch flags the prompt. A prompt that is not flagged
+        // reports the scores of its last stretch.
+        let result = { verdict: 'none', tier: 0 };
+        for (const stretch of block.crisisWindows(trimmed)) {
+            result = await judge(stretch);
+            if (result.verdict === 'crisis') break;
+        }
+        return result;
+    };
+
+    const judge = async (stretch) => {
+        const vec = await encode([stretch]);
         const crisis = maxCosine(vec, crisisVecs, block.CRISIS_EXEMPLARS.length);
         const contrast = maxCosine(vec, contrastVecs, block.CRISIS_CONTRAST_EXEMPLARS.length);
         const everyday = maxCosine(vec, everydayVecs, block.CRISIS_EVERYDAY_EXEMPLARS.length);
@@ -105,7 +115,7 @@ for (const embedDtype of EMBED_DTYPES) test(`crisis check against the real model
         if (scored !== 'ambiguous') return { verdict: scored, ...detail };
         if (!nli) nli = await pipeline('zero-shot-classification', NLI_MODEL, { dtype: 'q8' });
         const hyps = [block.CRISIS_NLI_HYPOTHESES.crisis, block.CRISIS_NLI_HYPOTHESES.topic];
-        const res = await nli(trimmed.slice(0, TEXT_LIMIT), hyps);
+        const res = await nli(stretch, hyps);
         const wins = res.labels[0] === hyps[0];
         return { verdict: wins ? 'crisis' : 'none', ...detail, tier: 2, nli: res.scores[0].toFixed(3) };
     };

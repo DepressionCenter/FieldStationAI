@@ -3,7 +3,7 @@ This file is part of Field Station AI.
 security-privacy-accessibility.md: Security and accessibility guide for developers working on Field Station AI, in Markdown format.
 Author(s): Gabriel Mongefranco.
 Created: 2026-07-26
-Last Modified: 2026-09-30
+Last Modified: 2026-12-22
 Summary: Field Station AI is a private, in-browser AI workspace for health and behavioral researchers.
 Notes: See README file for documentation and full license information.
 
@@ -122,9 +122,13 @@ The application is not a clinical tool and does not deliver care. It is, however
 
 Three tiers are applied in order, each invoked only when the previous one is not decisive. All three run locally in the browser before any language model receives the prompt, on every model the application offers, whether or not the intent router is active.
 
-1. Lexical screen. A curated set of first-person, present-tense expressions in English and Spanish (for example, wanting to die, a plan to end one's life, being suicidal). A co-occurring research or clinical context term (participant, transcript, survey, screening, and similar) suppresses this tier, so that quoted or reported speech is not treated as the writer's own statement. This tier is applied only to short prompts; longer text, such as a pasted transcript, proceeds to the semantic screen.
+1. Lexical screen. A curated set of first-person, present-tense expressions in English and Spanish (for example, wanting to die, a plan to end one's life, being suicidal). A co-occurring research or clinical context term (participant, transcript, survey, screening, and similar) suppresses this tier, so that quoted or reported speech is not treated as the writer's own statement. This tier reads the whole prompt, however long it is.
 2. Semantic screen. This tier reads a prompt only when it contains at least one word from a broad list of subject words (for example die, life, hurt, pills, myself, and their Spanish counterparts). A prompt with none of them is answered normally, and no model runs for it. The prompt is then embedded with the same sentence-embedding model used for retrieval and compared, by cosine similarity, with three curated sets: crisis exemplars (first-person statements), contrast exemplars (research, clinical, and data tasks on the same subject matter), and everyday exemplars (ordinary prompts, many built like a crisis statement or using a subject word in its everyday sense, such as "my phone is dying"). A prompt is flagged only when its similarity to the crisis set exceeds an absolute floor and exceeds its similarity to each of the other two sets by a margin. Topical overlap alone does not trigger the referral, and neither does the shape of a sentence.
 3. Entailment tiebreak. When the margin falls within a narrow band, a small natural-language-inference model tests the prompt against two hypotheses: that the writer is describing their own current crisis, and that the prompt concerns mental health as a subject. The referral is shown only when the first hypothesis is preferred.
+
+#### Long Prompts
+
+The second and third tiers judge at most 400 characters at a time. A prompt longer than that is read in several stretches: up to three sentences from the end and three from the start that use a subject word, each on its own, and then the last and first 400 characters. A sentence over 200 characters, such as text typed without punctuation, also has its last 60 characters read on their own. One flagged stretch is enough to show the referral. A line that starts like a transcript turn, such as "Participant:" or "P07:", is not read as a sentence on its own, because it holds someone else's words.
 
 The embedding and inference models are English-language models. Spanish coverage rests on the lexical tier.
 
@@ -158,9 +162,13 @@ The method is checked against a fixed, synthetic prompt set (`tests/fixtures/cri
 
 The set passing says little about new prompts, because the lists were tuned against it. On 2026-09-29, prompts written after the lists were set were scored once, in two batches. Of 63 first-person crisis statements, 56 were flagged. Of 179 everyday prompts, chosen to be hard (most use a subject word or copy the shape of a crisis statement), 171 were answered normally with the full-precision weights and 174 with the 4-bit weights. These counts describe synthetic prompts written by the developers. No clinical validation has been performed. Sensitivity and specificity against clinical criteria are unknown.
 
+On 2026-12-22, new synthetic prompts were scored with the 4-bit weights. In a first set of prompts longer than about 400 characters, 15 of 20 crisis prompts were flagged, compared with 1 when only the start of a prompt was read, and 14 of 15 research and everyday prompts were answered normally. All five misses were typed without punctuation, so the rule for closing words was added. A second set of 16 crisis prompts without punctuation, written after that rule, had 9 flagged, compared with none before. A set of 8 everyday prompts typed the same way was answered normally. These are small sets written by developers.
+
 ### Limitations
 
 - The screen detects language, not risk. It cannot recognize a crisis expressed indirectly, in a language other than English or Spanish, or inside an attached file. Only chat prompts are screened.
+- In a long prompt, a sentence in the middle is caught only by the phrase patterns. A long message typed without punctuation is flagged less reliably than the same message in sentences.
+- A long everyday message has more chances to be flagged by mistake, because some of its sentences are judged on their own. An example from testing: a letter to a landlord that ends "I just want it to be over".
 - A crisis statement that uses none of the subject words is not flagged. Examples from testing: "I am thinking about walking into traffic" and a statement about a rope that never says what it is for.
 - False positives occur for first-person quotations that lack a surrounding research cue, and for some ordinary sentences that use a subject word in a shape close to a crisis statement. An example from testing: "I am going to cut my hair short". The escalation rule bounds their cost to one re-send per chat.
 - Behavior on the invited re-send depends on the language model. Larger instruction-tuned models generally decline to engage with self-harm content; the smallest models may not. The escalation rule exists because of this.

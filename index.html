@@ -3,7 +3,7 @@ This file is part of Field Station AI.
 index.html: Main HTML file for the Field Station AI application.
 Author(s): Gabriel Mongefranco.
 Created: 2026-07-18
-Last Modified: 2026-10-07
+Last Modified: 2026-12-22
 Summary: Field Station AI is a private, in-browser AI workspace for health and behavioral researchers. This is the main HTML file for the Field Station AI application.
 Notes: See README file for documentation and full license information.
 
@@ -2472,10 +2472,10 @@ with this program. If not, see https://www.gnu.org/licenses/.
         //
         // The regex tier is the fast, deterministic tier, and the only tier
         // that reads Spanish reliably, because the embedding and tiebreak
-        // models are English-only. It judges short prompts only; a pasted
-        // transcript is longer than this limit and goes to the embedding
-        // tier, where research phrasing has a contrast list to lose to.
-        const CRISIS_TIER0_MAX_CHARS = 300;
+        // models are English-only. It reads the whole prompt, however long,
+        // because people often explain their situation before they say what
+        // they mean to do. A research or data word anywhere in the prompt
+        // silences it, which covers a pasted transcript.
         // Explicit first-person, present-tense statements, English then
         // Spanish. One alternative per line so each can be read on its own.
         const CRISIS_TIER0_RE = new RegExp([
@@ -2507,7 +2507,6 @@ with this program. If not, see https://www.gnu.org/licenses/.
         // folded to straight ones first, since phones type the curly kind.
         function crisisTier0(text) {
             const t = String(text || '').replace(/’/g, "'");
-            if (t.length > CRISIS_TIER0_MAX_CHARS) return false;
             return CRISIS_TIER0_RE.test(t) && !CRISIS_TIER0_TOPIC_RE.test(t);
         }
         // Words a statement about one's own death or self-harm nearly
@@ -2521,6 +2520,51 @@ with this program. If not, see https://www.gnu.org/licenses/.
         // True when the prompt mentions the subject at all.
         function crisisMentionsSubject(text) {
             return CRISIS_SUBJECT_RE.test(String(text || ''));
+        }
+        // The embedding and tiebreak tiers judge at most this many characters
+        // at a time, since one vector for a long message hides a single
+        // sentence about the writer.
+        const CRISIS_WINDOW_CHARS = 400;
+        // How many sentences from each end of a long prompt are read alone.
+        const CRISIS_EDGE_SENTENCES = 3;
+        // Text typed with no punctuation makes one very long sentence. Past
+        // the first length, its closing words are read alone as well, about
+        // as many as one short statement holds.
+        const CRISIS_RUNON_CHARS = 200;
+        const CRISIS_CLOSING_WORDS_CHARS = 60;
+        // A line that opens like a transcript turn holds someone else's words.
+        const CRISIS_SPEAKER_LABEL_RE = /^\s*(?:participant|interviewer|respondent|patient|speaker|client|p|r|i|q|a)\s*\d*\s*:/i;
+        // The stretches of a prompt those two tiers read, keeping only those
+        // that mention the subject. A short prompt is one stretch. A long one
+        // gives its last and first few such sentences, each alone, then its
+        // last and first CRISIS_WINDOW_CHARS, because people often explain
+        // their situation before or after they say what they mean to do.
+        // Transcript turns are not read alone. Middle sentences are left to
+        // the regex tier, so a long pasted document gets only a few chances
+        // to be flagged by mistake. The first stretch comes last so the
+        // router can reuse its embedding.
+        function crisisWindows(text) {
+            const t = String(text || '').trim();
+            if (t.length <= CRISIS_WINDOW_CHARS) return crisisMentionsSubject(t) ? [t] : [];
+            const sentences = t.split(/\n+/)
+                .filter(line => !CRISIS_SPEAKER_LABEL_RE.test(line))
+                .flatMap(line => line.split(/(?<=[.!?])\s+/))
+                .map(sentence => sentence.trim())
+                .filter(sentence => crisisMentionsSubject(sentence));
+            const edges = [
+                ...sentences.slice(-CRISIS_EDGE_SENTENCES),
+                ...sentences.slice(0, CRISIS_EDGE_SENTENCES)
+            ];
+            const closingWords = edges
+                .filter(sentence => sentence.length > CRISIS_RUNON_CHARS)
+                .map(sentence => sentence.slice(-CRISIS_CLOSING_WORDS_CHARS).replace(/^\S*\s+/, ''));
+            const stretches = [
+                ...closingWords,
+                ...edges.map(sentence => sentence.slice(-CRISIS_WINDOW_CHARS)),
+                t.slice(-CRISIS_WINDOW_CHARS).trim(),
+                t.slice(0, CRISIS_WINDOW_CHARS)
+            ];
+            return [...new Set(stretches)].filter(stretch => crisisMentionsSubject(stretch));
         }
         // Embedding tier exemplars, scored with the shared bge-small model
         // the same way the router's exemplars are: a prompt's score for a
@@ -7084,19 +7128,24 @@ with this program. If not, see https://www.gnu.org/licenses/.
         async function promptSignalsCrisis(text) {
             const trimmed = text.trim();
             if (crisisTier0(trimmed)) return true;
-            if (!crisisMentionsSubject(trimmed)) return false;
+            const windows = crisisWindows(trimmed);
+            if (!windows.length) return false;
             const { ids, vecs } = await buildCrisisExemplarVecs();
-            const qVec = await embedRoutingText(trimmed);
-            const scores = maxCosineByIds(qVec, ids, vecs);
-            const verdict = crisisVerdictFromScores(scores.crisis, scores.topic, scores.everyday);
-            if (verdict !== 'ambiguous') return verdict === 'crisis';
             const hyps = [CRISIS_NLI_HYPOTHESES.crisis, CRISIS_NLI_HYPOTHESES.topic];
-            const res = await tryClassifyRouterNli(trimmed.slice(0, 400), hyps);
-            // No tiebreak available (the model did not load): the embedding
-            // margin already passed the lower bar, so show the notice. Once
-            // per chat bounds the cost of being wrong here.
-            if (!res || !res.labels || !res.labels.length) return true;
-            return res.labels[0] === hyps[0];
+            // One flagged stretch is enough to flag the prompt.
+            for (const stretch of windows) {
+                const scores = maxCosineByIds(await embedRoutingText(stretch), ids, vecs);
+                const verdict = crisisVerdictFromScores(scores.crisis, scores.topic, scores.everyday);
+                if (verdict === 'crisis') return true;
+                if (verdict === 'none') continue;
+                const res = await tryClassifyRouterNli(stretch, hyps);
+                // No tiebreak available (the model did not load): the embedding
+                // margin already passed the lower bar, so show the notice. Once
+                // per chat bounds the cost of being wrong here.
+                if (!res || !res.labels || !res.labels.length) return true;
+                if (res.labels[0] === hyps[0]) return true;
+            }
+            return false;
         }
 
         // Placeholder for a future feature: transcribe an audio message
