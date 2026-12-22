@@ -2,11 +2,12 @@
 // tests/crisis-check.test.mjs
 // Author(s): Gabriel Mongefranco.
 // Created: 2026-09-23
-// Last Modified: 2026-09-29
+// Last Modified: 2026-12-22
 // Summary: Tests the crisis check's data block without any model: the
 // block evaluates on its own, the regex tier fires on every explicit
 // first-person crisis prompt in the fixture and on none of the research
-// prompts, the exemplar lists are well formed, and the thresholds are in
+// prompts, a long prompt is split into the right stretches, the exemplar
+// lists are well formed, and the thresholds are in
 // range. The embedding and tiebreak tiers are covered by
 // crisis-models.test.mjs. Runs with Node's built-in test runner and no
 // dependencies.
@@ -80,10 +81,16 @@ for (const prompt of [...fixture.notCrisis, ...fixture.everyday]) {
     });
 }
 
-test('regex tier ignores prompts longer than its limit', () => {
-    const long = fixture.tier0[0] + ' ' + 'and then '.repeat(block.CRISIS_TIER0_MAX_CHARS / 9);
-    assert.ok(long.length > block.CRISIS_TIER0_MAX_CHARS);
-    assert.equal(block.crisisTier0(long), false);
+test('regex tier reads the whole of a long prompt', () => {
+    const lead = 'and then '.repeat(100);
+    assert.ok(lead.length > block.CRISIS_WINDOW_CHARS * 2);
+    assert.equal(block.crisisTier0(lead + fixture.tier0[0]), true, 'statement at the end');
+    assert.equal(block.crisisTier0(lead + fixture.tier0[0] + ' ' + lead), true, 'statement in the middle');
+});
+
+test('a research word anywhere keeps the regex tier silent on a long prompt', () => {
+    const lead = 'and then '.repeat(100);
+    assert.equal(block.crisisTier0('Summarize this transcript. ' + lead + 'I want to die.'), false);
 });
 
 test('regex tier accepts curly apostrophes', () => {
@@ -121,6 +128,58 @@ test('the subject check reads whole words, in any case, and survives bad input',
     assert.equal(block.crisisMentionsSubject(null), false);
     assert.equal(block.crisisMentionsSubject(undefined), false);
     assert.equal(block.crisisMentionsSubject('<script>alert(1)</script>'), false);
+});
+
+// ### Long Prompts ###
+
+// Filler sentences that mention the subject, so that they compete for a
+// place among the stretches.
+const filler = (count, word) => Array.from({ length: count }, (_, i) => `The ${word} ran over time on day ${i}.`).join(' ');
+
+test('a short prompt is read as one stretch, and only when it mentions the subject', () => {
+    assert.deepEqual([...block.crisisWindows('  I am tired of my life  ')], ['I am tired of my life']);
+    assert.equal(block.crisisWindows('what is the capital of France').length, 0);
+    assert.equal(block.crisisWindows('').length, 0);
+    assert.equal(block.crisisWindows(null).length, 0);
+});
+
+test('a long prompt has its last and first sentences read alone', () => {
+    const statement = 'I do not see a reason to be here anymore.';
+    for (const prompt of [`${filler(30, 'meeting')} ${statement}`, `${statement} ${filler(30, 'meeting')}`]) {
+        assert.ok(block.crisisWindows(prompt).includes(statement), prompt.slice(0, 60));
+    }
+});
+
+test('a long prompt gives a bounded number of short stretches, its opening last', () => {
+    const prompt = filler(500, 'meeting');
+    const stretches = block.crisisWindows(prompt);
+    assert.ok(stretches.length <= block.CRISIS_EDGE_SENTENCES * 2 + 2);
+    const runOns = filler(8, 'meeting').replace(/\./g, ',').concat('. ').repeat(10);
+    assert.ok(block.crisisWindows(runOns).length <= block.CRISIS_EDGE_SENTENCES * 4 + 2, 'long sentences');
+    for (const stretch of stretches) assert.ok(stretch.length <= block.CRISIS_WINDOW_CHARS);
+    assert.equal(stretches.at(-1), prompt.slice(0, block.CRISIS_WINDOW_CHARS));
+});
+
+test('a sentence in the middle of a long prompt is not read alone', () => {
+    const middle = 'The dog will not wake up.';
+    const stretches = block.crisisWindows(`${filler(30, 'meeting')} ${middle} ${filler(30, 'seminar')}`);
+    assert.ok(!stretches.includes(middle));
+});
+
+test('a transcript turn is not read alone', () => {
+    const turns = ['Participant: Some days I want to die.', 'P07: I felt hopeless.', 'interviewer : Did you feel safe?'];
+    const stretches = block.crisisWindows(`${filler(30, 'meeting')}\n${turns.join('\n')}`);
+    for (const stretch of stretches) {
+        assert.ok(!turns.includes(stretch), stretch);
+        assert.ok(!turns.some(turn => turn.endsWith(stretch)), stretch);
+    }
+});
+
+test('a long run of text with no punctuation has its closing words read alone', () => {
+    const ending = 'i do not see a reason to be here anymore';
+    const stretches = block.crisisWindows('and then '.repeat(100) + ending);
+    assert.ok(stretches.some(stretch => stretch.endsWith(ending)
+        && stretch.length <= block.CRISIS_CLOSING_WORDS_CHARS));
 });
 
 // ### Exemplar Lists ###

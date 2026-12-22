@@ -2,7 +2,7 @@
 // tests/helpers/crisis-block.mjs
 // Author(s): Gabriel Mongefranco.
 // Created: 2026-09-23
-// Last Modified: 2026-09-29
+// Last Modified: 2026-12-22
 // Summary: Shared helpers for the crisis check tests. Names the crisis
 // check's data block in index.html and its exports, loads the block
 // through the marked-block helper, and loads the shared prompt fixture.
@@ -36,8 +36,10 @@ export const BLOCK_END = blockMarkers(BLOCK_NAME).end;
 // Every name the block must define. The block's completion value is an
 // object holding them, which is how a bare vm context hands them back.
 export const BLOCK_EXPORTS = [
-    'CRISIS_TIER0_MAX_CHARS', 'CRISIS_TIER0_RE', 'CRISIS_TIER0_TOPIC_RE', 'crisisTier0',
+    'CRISIS_TIER0_RE', 'CRISIS_TIER0_TOPIC_RE', 'crisisTier0',
     'CRISIS_SUBJECT_RE', 'crisisMentionsSubject',
+    'CRISIS_WINDOW_CHARS', 'CRISIS_EDGE_SENTENCES', 'CRISIS_SPEAKER_LABEL_RE',
+    'CRISIS_RUNON_CHARS', 'CRISIS_CLOSING_WORDS_CHARS', 'crisisWindows',
     'CRISIS_EXEMPLARS', 'CRISIS_CONTRAST_EXEMPLARS', 'CRISIS_EVERYDAY_EXEMPLARS', 'CRISIS_NLI_HYPOTHESES',
     'CRISIS_COSINE_MIN', 'CRISIS_MARGIN_MIN', 'CRISIS_CLEAR_MARGIN', 'CRISIS_EVERYDAY_MARGIN_MIN',
     'crisisVerdictFromScores',

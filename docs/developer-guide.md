@@ -3,7 +3,7 @@ This file is part of Field Station AI.
 developer-guide.md: Guide for developers working on Field Station AI, in Markdown format.
 Author(s): Gabriel Mongefranco.
 Created: 2026-07-26
-Last Modified: 2026-10-08
+Last Modified: 2026-12-22
 Summary: Field Station AI is a private, in-browser AI workspace for health and behavioral researchers.
 Notes: See README file for documentation and full license information.
 
@@ -187,8 +187,9 @@ Test a wording change on the smallest model in the dropdown and on a 1B model, w
 
 ## Change the Crisis Check
 
-The crisis check decides whether a chat prompt gets the fixed 988 notice instead of a reply. Its data lives in `index.html` between the comments `Crisis check: data and pure helpers (start)` and `(end)`: the phrase patterns, the topic words that silence them, the subject words, the crisis, contrast, and everyday example sentences, the tiebreak hypotheses, the four thresholds, and the pure functions. The tests evaluate that block on its own, so keep it free of DOM access and of other constants from the file.
+The crisis check decides whether a chat prompt gets the fixed 988 notice instead of a reply. Its data lives in `index.html` between the comments `Crisis check: data and pure helpers (start)` and `(end)`: the phrase patterns, the topic words that silence them, the subject words, the crisis, contrast, and everyday example sentences, the tiebreak hypotheses, the four thresholds, the rules for splitting a long prompt into stretches, and the pure functions. The tests evaluate that block on its own, so keep it free of DOM access and of other constants from the file.
 
+- `crisisWindows()` decides which stretches of a prompt the models read. `CRISIS_WINDOW_CHARS` is the most they read at once, `CRISIS_EDGE_SENTENCES` is how many sentences from each end of a long prompt are read alone, `CRISIS_SPEAKER_LABEL_RE` marks transcript turns, and `CRISIS_RUNON_CHARS` and `CRISIS_CLOSING_WORDS_CHARS` handle text typed without punctuation.
 - Add a phrase to `CRISIS_TIER0_RE` when a clearly worded first-person statement gets past the check. Add a topic word to `CRISIS_TIER0_TOPIC_RE` when a research phrasing fires the patterns.
 - `CRISIS_SUBJECT_RE` lists words that a statement about one's own death or self-harm nearly always uses, such as die, life, hurt, and myself. A prompt with none of them gets no notice, and no model runs for it. Add a word when a crisis statement gets past the check because it uses none. The list is broad on purpose, because the scores still decide. Every entry in `CRISIS_EXEMPLARS` must contain a subject word, and a test checks that.
 - Add example sentences to `CRISIS_EXEMPLARS`, `CRISIS_CONTRAST_EXEMPLARS`, or `CRISIS_EVERYDAY_EXEMPLARS` when the embedding tier gets a case wrong. A research prompt that scores close to the crisis list needs a contrast entry that is closer. An ordinary prompt that gets the notice needs an everyday entry built the same way.

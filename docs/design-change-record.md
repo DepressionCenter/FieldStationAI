@@ -3,7 +3,7 @@ This file is part of Field Station AI.
 design-change-record.md: Summary of recent major design changes in Field Station AI, in Markdown format.
 Author(s): Gabriel Mongefranco.
 Created: 2026-07-26
-Last Modified: 2026-10-07
+Last Modified: 2026-12-22
 Summary: Field Station AI is a private, in-browser AI workspace for health and behavioral researchers.
 Notes: See README file for documentation and full license information.
 
@@ -162,6 +162,24 @@ Considered and set aside:
 Cost: a crisis statement that uses no subject word is no longer flagged. The measured results are in `security-privacy-accessibility.md`.
 
 The detection data lives in a marked block in `index.html` that the tests evaluate on their own. Change thresholds and phrase lists there, and keep the prompt fixture under `tests/` in step.
+
+### Long Prompts and the Crisis Check
+
+Issue #38 reported that a crisis statement late in a long message was never flagged. The phrase patterns skipped prompts over 300 characters, and the two models read only the first 400.
+
+Decision:
+
+- The phrase patterns read the whole prompt. A research word anywhere in it still silences them.
+- The models read a long prompt in stretches: a few sentences from each end that use a subject word, then the last and first 400 characters.
+- Lines that start like transcript turns are not read on their own.
+- A very long sentence also has its closing words read alone, for text typed without punctuation.
+
+Considered and set aside:
+
+- Reading only the first and last 400 characters. One sentence about the writer is lost in the average of the text around it.
+- Reading every sentence with a subject word. Each sentence is another chance to flag by mistake, so a long pasted document would often be flagged.
+
+Cost: a long everyday message is flagged by mistake more often than before, and a sentence in the middle of a long message depends on the phrase patterns.
 
 ## Automated Checks
 
